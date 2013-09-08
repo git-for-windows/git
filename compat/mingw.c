@@ -1400,6 +1400,8 @@ int mingw_is_mount_point(struct strbuf *path)
 		findbuf.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT;
 }
 
+int (*lstat)(const char *file_name, struct stat *buf) = mingw_lstat;
+
 static int get_file_info_by_handle(HANDLE hnd, struct stat *buf)
 {
 	BY_HANDLE_FILE_INFORMATION fdata;
