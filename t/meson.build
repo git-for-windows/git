@@ -31,6 +31,7 @@ clar_test_suites = [
   'unit-tests/u-utf8-ansi.c',
   'unit-tests/u-utf8-width.c',
   'unit-tests/u-wrapper.c',
+  'unit-tests/u-win32-process.c',
 ]
 
 clar_sources = [
