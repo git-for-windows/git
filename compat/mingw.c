@@ -282,6 +282,7 @@ enum hide_dotfiles_type {
 static enum hide_dotfiles_type hide_dotfiles = HIDE_DOTFILES_DOTGITONLY;
 static char *unset_environment_variables;
 int core_fscache;
+int core_use_change_time;
 
 int are_long_paths_enabled(void)
 {
@@ -304,6 +305,34 @@ int are_long_paths_enabled(void)
 	return enabled < 0 ? fallback : enabled;
 }
 
+/* from the WDK's ntifs.h */
+#define PHCM_EXPOSE_PLACEHOLDERS ((CHAR)2)
+
+/*
+ * Windows may hide that a file is a cloud file placeholder (OneDrive and
+ * others) from lstat() and stat(), but not from the FSCache. While
+ * core.useChangeTime is set, expose placeholders, so that
+ * filetimes_to_ctim() keeps their CreationTime in all of them.
+ */
+static void expose_placeholders(int expose)
+{
+	DECLARE_PROC_ADDR(ntdll.dll, CHAR, NTAPI,
+			  RtlSetProcessPlaceholderCompatibilityMode, CHAR);
+	/* the mode to restore; negative while placeholders are not exposed */
+	static signed char previous_mode = -1;
+
+	if (!INIT_PROC_ADDR(RtlSetProcessPlaceholderCompatibilityMode))
+		return;
+	if (expose && previous_mode < 0) {
+		/* returns the previous mode, or a negative value on errors */
+		previous_mode = RtlSetProcessPlaceholderCompatibilityMode(
+			PHCM_EXPOSE_PLACEHOLDERS);
+	} else if (!expose && previous_mode >= 0) {
+		RtlSetProcessPlaceholderCompatibilityMode(previous_mode);
+		previous_mode = -1;
+	}
+}
+
 int mingw_core_config(const char *var, const char *value,
 		      const struct config_context *ctx UNUSED,
 		      void *cb UNUSED)
@@ -318,6 +347,12 @@ int mingw_core_config(const char *var, const char *value,
 
 	if (!strcmp(var, "core.fscache")) {
 		core_fscache = git_config_bool(var, value);
+		return 0;
+	}
+
+	if (!strcmp(var, "core.usechangetime")) {
+		core_use_change_time = git_config_bool(var, value);
+		expose_placeholders(core_use_change_time);
 		return 0;
 	}
 
@@ -1668,8 +1703,9 @@ int mingw_lstat(const char *file_name, struct stat *buf)
 				     &(buf->st_atim));
 		filetime_to_timespec((FILETIME *)&(fdata.LastWriteTime),
 				     &(buf->st_mtim));
-		filetime_to_timespec((FILETIME *)&(fdata.CreationTime),
-				     &(buf->st_ctim));
+		filetimes_to_ctim(&(fdata.ChangeTime), &(fdata.CreationTime),
+				  &(fdata.LastWriteTime), fdata.FileAttributes,
+				  &(buf->st_ctim));
 		if (S_ISREG(buf->st_mode) &&
 		    are_wsl_compatible_mode_bits_enabled()) {
 			copy_wsl_mode_bits_from_disk(wfilename, -1,
@@ -1730,8 +1766,9 @@ static int get_file_info_by_handle(HANDLE hnd, struct stat *buf)
 			     &(buf->st_atim));
 	filetime_to_timespec((FILETIME *)&(basic.LastWriteTime),
 			     &(buf->st_mtim));
-	filetime_to_timespec((FILETIME *)&(basic.CreationTime),
-			     &(buf->st_ctim));
+	filetimes_to_ctim(&(basic.ChangeTime), &(basic.CreationTime),
+			  &(basic.LastWriteTime), basic.FileAttributes,
+			  &(buf->st_ctim));
 	if (are_wsl_compatible_mode_bits_enabled())
 	    get_wsl_mode_bits_by_handle(hnd, &buf->st_mode);
 	return 0;

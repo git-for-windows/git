@@ -1,7 +1,30 @@
 #include "mingw-posix.h"
 
 extern int core_fscache;
+extern int core_use_change_time;
 int are_long_paths_enabled(void);
+
+/*
+ * Fill st_ctim with CreationTime or, if core.useChangeTime is set, with
+ * ChangeTime when it is later than both CreationTime and LastWriteTime.
+ * Always use CreationTime for reparse points, such as cloud file
+ * placeholders, whose ChangeTime moves when they are pinned, unpinned,
+ * hydrated or dehydrated.
+ */
+static inline void filetimes_to_ctim(const LARGE_INTEGER *change,
+				     const LARGE_INTEGER *creation,
+				     const LARGE_INTEGER *last_write,
+				     DWORD attributes, struct timespec *ts)
+{
+	const LARGE_INTEGER *t = creation;
+
+	if (core_use_change_time &&
+	    !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+	    change->QuadPart > creation->QuadPart &&
+	    change->QuadPart > last_write->QuadPart)
+		t = change;
+	filetime_to_timespec((const FILETIME *)t, ts);
+}
 
 struct config_context;
 int mingw_core_config(const char *var, const char *value,
