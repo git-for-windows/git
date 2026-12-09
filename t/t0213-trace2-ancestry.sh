@@ -153,7 +153,7 @@ test_expect_success TRACE2_ANCESTRY 'event: git alias chain, 2 levels' '
 	test_cmp expect actual
 '
 
-test_expect_success MINGW,TRACE2_ANCESTRY 'event: ancestry arrays match' '
+test_expect_success MINGW 'event: ancestry arrays match' '
 	test_when_finished "rm -f trace.event actual expect" &&
 	test-tool trace2 400ancestry event "$(pwd)/trace.event" \
 		git version &&
