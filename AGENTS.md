@@ -946,6 +946,23 @@ and verify semantics are preserved.
 **New abstractions**: When upstream introduces new layers, ensure downstream
 code uses the correct instance.
 
+**New libcurl functions**: Git for Windows loads libcurl lazily:
+`compat/lazyload-curl.c` wraps every `curl_*` function Git calls. When
+upstream starts calling a new one, the Windows build fails to link with
+``undefined reference to `curl_...'`` (e.g. `curl_easy_header` and
+`curl_getdate` after upstream e56db94c5c). Add the wrapper, copying the
+signature from curl's headers, in a
+`fixup! http: optionally load libcurl lazily` commit. Before pushing a
+rebase, this must print nothing:
+
+```bash
+comm -23 \
+	<(git grep -h -o -E '\bcurl_[a-z_]+\(' HEAD -- '*.c' |
+	  tr -d '(' | grep -v '_func$' | sort -u) \
+	<(git grep -h -o -E '^[A-Za-z].*\bcurl_[a-z_]+\(' HEAD -- '*.c' |
+	  grep -o -E 'curl_[a-z_]+\($' | tr -d '(' | sort -u)
+```
+
 ## Coding Conventions
 
 The Git project maintains a charmingly old-school, Unix-greybeard aesthetic
