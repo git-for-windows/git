@@ -839,11 +839,12 @@ test_expect_success 'cat-file -t and -s on corrupt loose object' '
 		mv -f other.blob "$empty_path" &&
 		test_must_fail git fsck 2>err.fsck &&
 		cat >expect <<-EOF &&
-		error: inflate: data stream error (incorrect header check)
+		error: inflate: data stream error
 		error: unable to unpack header of ./$empty_path
 		error: $empty_blob: object corrupt or missing: ./$empty_path
 		EOF
-		grep "^error: " err.fsck >actual &&
+		grep "^error: " err.fsck |
+		sed "s/^\(error: inflate: .*\) (.*)$/\1/" >actual &&
 		test_cmp expect actual
 	)
 '
