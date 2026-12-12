@@ -2702,7 +2702,7 @@ please_set_SHELL_PATH_to_a_more_modern_shell:
 
 shell_compatibility_test: please_set_SHELL_PATH_to_a_more_modern_shell
 
-strip: $(PROGRAMS) git$X scalar$X
+strip: $(PROGRAMS) git$X scalar$X | $(filter all,$(MAKECMDGOALS))
 	$(STRIP) $(STRIP_OPTS) $^
 
 ### Target-specific flags and dependencies
