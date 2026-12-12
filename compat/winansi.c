@@ -558,45 +558,69 @@ static void detect_msys_tty(int fd)
 
 #endif
 
-static HANDLE std_console_handle;
-static DWORD std_console_mode = ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-static UINT std_console_code_page = CP_UTF8;
+/*
+ * Private, non-inheritable copy of the console handle whose mode we
+ * changed; the original std handle may be closed before atexit() runs
+ * (e.g. via fclose(stdout) in run_builtin()).
+ */
+static HANDLE std_console_handle = INVALID_HANDLE_VALUE;
+static DWORD std_console_mode;
+static int std_console_mode_changed;
+static UINT std_console_code_page;
+static int std_console_code_page_changed;
 
 static void reset_std_console(void)
 {
-	if (std_console_mode != ENABLE_VIRTUAL_TERMINAL_PROCESSING)
+	if (std_console_mode_changed) {
 		SetConsoleMode(std_console_handle, std_console_mode);
-	if (std_console_code_page != CP_UTF8)
+		CloseHandle(std_console_handle);
+		std_console_handle = INVALID_HANDLE_VALUE;
+		std_console_mode_changed = 0;
+	}
+	if (std_console_code_page_changed) {
 		SetConsoleOutputCP(std_console_code_page);
+		std_console_code_page_changed = 0;
+	}
 }
 
 static int enable_virtual_processing(void)
 {
-	std_console_handle = GetStdHandle(STD_OUTPUT_HANDLE);
-	if (std_console_handle == INVALID_HANDLE_VALUE ||
-	    !GetConsoleMode(std_console_handle, &std_console_mode)) {
-		std_console_handle = GetStdHandle(STD_ERROR_HANDLE);
-		if (std_console_handle == INVALID_HANDLE_VALUE ||
-		    !GetConsoleMode(std_console_handle, &std_console_mode))
-		return 0;
+	HANDLE handle, copy, process = GetCurrentProcess();
+	DWORD mode;
+	UINT code_page;
+
+	handle = GetStdHandle(STD_OUTPUT_HANDLE);
+	if (handle == INVALID_HANDLE_VALUE ||
+	    !GetConsoleMode(handle, &mode)) {
+		handle = GetStdHandle(STD_ERROR_HANDLE);
+		if (handle == INVALID_HANDLE_VALUE ||
+		    !GetConsoleMode(handle, &mode))
+			return 0;
 	}
 
-	std_console_code_page = GetConsoleOutputCP();
-	if (std_console_code_page != CP_UTF8)
-		SetConsoleOutputCP(CP_UTF8);
-	if (!std_console_code_page)
-		std_console_code_page = CP_UTF8;
+	code_page = GetConsoleOutputCP();
+	if (code_page != CP_UTF8 && SetConsoleOutputCP(CP_UTF8) && code_page) {
+		std_console_code_page = code_page;
+		std_console_code_page_changed = 1;
+	}
 
 	atexit(reset_std_console);
 
-	if (std_console_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING)
+	if (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING)
 		return 1;
 
-	if (!SetConsoleMode(std_console_handle,
-			    std_console_mode |
+	if (!SetConsoleMode(handle,
+			    mode |
 			    ENABLE_PROCESSED_OUTPUT |
 			    ENABLE_VIRTUAL_TERMINAL_PROCESSING))
 		return 0;
+
+	if (DuplicateHandle(process, handle, process, &copy, 0, FALSE,
+			    DUPLICATE_SAME_ACCESS)) {
+		std_console_handle = copy;
+		std_console_mode = mode;
+		std_console_mode_changed = 1;
+	}
 
 	return 1;
 }
