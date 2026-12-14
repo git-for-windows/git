@@ -80,7 +80,7 @@ static void zlib_post_call(git_zstream *s, int status)
 	s->avail_out -= bytes_produced;
 }
 
-void git_inflate_init(git_zstream *strm)
+static void zlib_inflate_init(git_zstream *strm)
 {
 	int status;
 
@@ -93,7 +93,7 @@ void git_inflate_init(git_zstream *strm)
 	    strm->z.msg ? strm->z.msg : "no message");
 }
 
-void git_inflate_init_gzip_only(git_zstream *strm)
+static void zlib_inflate_init_gzip_only(git_zstream *strm)
 {
 	/*
 	 * Use default 15 bits, +16 is to accept only gzip and to
@@ -111,7 +111,7 @@ void git_inflate_init_gzip_only(git_zstream *strm)
 	    strm->z.msg ? strm->z.msg : "no message");
 }
 
-void git_inflate_end(git_zstream *strm)
+static void zlib_inflate_end(git_zstream *strm)
 {
 	int status;
 
@@ -124,7 +124,7 @@ void git_inflate_end(git_zstream *strm)
 	      strm->z.msg ? strm->z.msg : "no message");
 }
 
-int git_inflate(git_zstream *strm, int flush)
+static int zlib_inflate(git_zstream *strm, int flush)
 {
 	int status;
 
@@ -162,7 +162,7 @@ int git_inflate(git_zstream *strm, int flush)
 	return status;
 }
 
-size_t git_deflate_bound(git_zstream *strm, size_t size)
+static size_t zlib_deflate_bound(git_zstream *strm, size_t size)
 {
 #if SIZE_MAX > ULONG_MAX
 	if (size > maximum_unsigned_value_of_type(uLong))
@@ -179,7 +179,7 @@ size_t git_deflate_bound(git_zstream *strm, size_t size)
 	return deflateBound(&strm->z, (uLong)size);
 }
 
-void git_deflate_init(git_zstream *strm, int level)
+static void zlib_deflate_init(git_zstream *strm, int level)
 {
 	int status;
 
@@ -209,7 +209,7 @@ static void do_git_deflate_init(git_zstream *strm, int level, int windowBits)
 	    strm->z.msg ? strm->z.msg : "no message");
 }
 
-void git_deflate_init_gzip(git_zstream *strm, int level)
+static void zlib_deflate_init_gzip(git_zstream *strm, int level)
 {
 	/*
 	 * Use default 15 bits, +16 is to generate gzip header/trailer
@@ -218,7 +218,7 @@ void git_deflate_init_gzip(git_zstream *strm, int level)
 	do_git_deflate_init(strm, level, 15 + 16);
 }
 
-void git_deflate_init_raw(git_zstream *strm, int level)
+static void zlib_deflate_init_raw(git_zstream *strm, int level)
 {
 	/*
 	 * Use default 15 bits, negate the value to get raw compressed
@@ -227,7 +227,7 @@ void git_deflate_init_raw(git_zstream *strm, int level)
 	do_git_deflate_init(strm, level, -15);
 }
 
-int git_deflate_abort(git_zstream *strm)
+static int zlib_deflate_abort(git_zstream *strm)
 {
 	int status;
 
@@ -237,9 +237,9 @@ int git_deflate_abort(git_zstream *strm)
 	return status;
 }
 
-void git_deflate_end(git_zstream *strm)
+static void zlib_deflate_end(git_zstream *strm)
 {
-	int status = git_deflate_abort(strm);
+	int status = zlib_deflate_abort(strm);
 
 	if (status == Z_OK)
 		return;
@@ -247,7 +247,7 @@ void git_deflate_end(git_zstream *strm)
 	      strm->z.msg ? strm->z.msg : "no message");
 }
 
-int git_deflate_end_gently(git_zstream *strm)
+static int zlib_deflate_end_gently(git_zstream *strm)
 {
 	int status;
 
@@ -257,7 +257,7 @@ int git_deflate_end_gently(git_zstream *strm)
 	return status;
 }
 
-int git_deflate(git_zstream *strm, int flush)
+static int zlib_deflate(git_zstream *strm, int flush)
 {
 	int status;
 
@@ -294,4 +294,103 @@ int git_deflate(git_zstream *strm, int flush)
 	error("deflate: %s (%s)", zerr_to_string(status),
 	      strm->z.msg ? strm->z.msg : "no message");
 	return status;
+}
+
+struct git_zlib_backend {
+	void (*inflate_init)(git_zstream *);
+	void (*inflate_init_gzip_only)(git_zstream *);
+	void (*inflate_end)(git_zstream *);
+	int (*inflate_run)(git_zstream *, int flush);
+	size_t (*deflate_bound)(git_zstream *, size_t);
+	void (*deflate_init)(git_zstream *, int level);
+	void (*deflate_init_raw)(git_zstream *, int level);
+	int (*deflate_abort)(git_zstream *);
+	void (*deflate_end)(git_zstream *);
+	int (*deflate_end_gently)(git_zstream *);
+	int (*deflate_run)(git_zstream *, int flush);
+};
+
+static const struct git_zlib_backend zlib_backend = {
+	.inflate_init = zlib_inflate_init,
+	.inflate_init_gzip_only = zlib_inflate_init_gzip_only,
+	.inflate_end = zlib_inflate_end,
+	.inflate_run = zlib_inflate,
+	.deflate_bound = zlib_deflate_bound,
+	.deflate_init = zlib_deflate_init,
+	.deflate_init_raw = zlib_deflate_init_raw,
+	.deflate_abort = zlib_deflate_abort,
+	.deflate_end = zlib_deflate_end,
+	.deflate_end_gently = zlib_deflate_end_gently,
+	.deflate_run = zlib_deflate,
+};
+
+static const struct git_zlib_backend *stream_backend(git_zstream *strm)
+{
+	return strm->backend ? strm->backend : &zlib_backend;
+}
+
+void git_inflate_init(git_zstream *strm)
+{
+	zlib_inflate_init(strm);
+	strm->backend = &zlib_backend;
+}
+
+void git_inflate_init_gzip_only(git_zstream *strm)
+{
+	zlib_inflate_init_gzip_only(strm);
+	strm->backend = &zlib_backend;
+}
+
+void git_inflate_end(git_zstream *strm)
+{
+	stream_backend(strm)->inflate_end(strm);
+}
+
+int git_inflate(git_zstream *strm, int flush)
+{
+	return stream_backend(strm)->inflate_run(strm, flush);
+}
+
+size_t git_deflate_bound(git_zstream *strm, size_t size)
+{
+	return stream_backend(strm)->deflate_bound(strm, size);
+}
+
+void git_deflate_init(git_zstream *strm, int level)
+{
+	zlib_deflate_init(strm, level);
+	strm->backend = &zlib_backend;
+}
+
+void git_deflate_init_gzip(git_zstream *strm, int level)
+{
+	/* Gzip writers may call zlib's deflateSetHeader() directly. */
+	zlib_deflate_init_gzip(strm, level);
+	strm->backend = &zlib_backend;
+}
+
+void git_deflate_init_raw(git_zstream *strm, int level)
+{
+	zlib_deflate_init_raw(strm, level);
+	strm->backend = &zlib_backend;
+}
+
+int git_deflate_abort(git_zstream *strm)
+{
+	return stream_backend(strm)->deflate_abort(strm);
+}
+
+void git_deflate_end(git_zstream *strm)
+{
+	stream_backend(strm)->deflate_end(strm);
+}
+
+int git_deflate_end_gently(git_zstream *strm)
+{
+	return stream_backend(strm)->deflate_end_gently(strm);
+}
+
+int git_deflate(git_zstream *strm, int flush)
+{
+	return stream_backend(strm)->deflate_run(strm, flush);
 }

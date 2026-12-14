@@ -3,6 +3,8 @@
 
 #include "compat/zlib-compat.h"
 
+struct git_zlib_backend;
+
 typedef struct git_zstream {
 	struct z_stream_s z;
 	size_t avail_in;
@@ -11,6 +13,7 @@ typedef struct git_zstream {
 	size_t total_out;
 	unsigned char *next_in;
 	unsigned char *next_out;
+	const struct git_zlib_backend *backend;
 } git_zstream;
 
 void git_inflate_init(git_zstream *);
