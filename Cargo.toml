@@ -9,6 +9,7 @@ crate-type = ["staticlib"]
 
 [dependencies]
 sha1dc = { version = "0.1.5", optional = true }
+sirocco = { version = "0.4.2", optional = true }
 
 [features]
 sha1dc-rs = ["sha1dc"]

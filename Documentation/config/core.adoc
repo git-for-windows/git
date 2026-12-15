@@ -425,9 +425,11 @@ core.compression::
 
 core.zlibBackend::
 	Select the compression backend. `zlib` (the default) uses the linked
-	zlib or zlib-ng library and is currently the only available backend.
-	An unknown backend is an error. The choice is fixed on first use
-	within the process.
+	zlib or zlib-ng library. `sirocco` uses the Rust implementation and
+	is available only in builds with `SIROCCO=1`. Selecting an unavailable
+	or unknown backend is an error. The choice is fixed on first use
+	within the process. The linked library is still used for gzip
+	compression, checksums, and reftable regardless of this setting.
 
 core.looseCompression::
 	An integer -1..9, indicating the compression level for objects that

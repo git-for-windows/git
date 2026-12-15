@@ -329,8 +329,140 @@ static const struct git_zlib_backend zlib_backend = {
 	.deflate_run = zlib_deflate,
 };
 
+#ifdef HAVE_SIROCCO
+void *git_sirocco_inflate_new(int gzip);
+int git_sirocco_inflate(void *strm, const unsigned char *next_in,
+			size_t avail_in, unsigned char *next_out,
+			size_t avail_out, int flush, size_t *consumed,
+			size_t *produced, const char **msg);
+void git_sirocco_inflate_free(void *strm);
+void *git_sirocco_deflate_new(int level, int raw);
+int git_sirocco_deflate(void *strm, const unsigned char *next_in,
+			size_t avail_in, unsigned char *next_out,
+			size_t avail_out, int flush, size_t *consumed,
+			size_t *produced);
+size_t git_sirocco_deflate_bound(const void *strm, size_t len);
+int git_sirocco_deflate_end(void *strm);
+
+static int sirocco_post_call(git_zstream *s, size_t consumed,
+			     size_t produced, const char *msg,
+			     int status, const char *operation)
+{
+	s->next_in += consumed;
+	s->avail_in -= consumed;
+	s->total_in += consumed;
+	s->next_out += produced;
+	s->avail_out -= produced;
+	s->total_out += produced;
+	s->z.msg = (char *)msg;
+	if (status != Z_OK && status != Z_BUF_ERROR && status != Z_STREAM_END)
+		error("%s: %s (%s)", operation, zerr_to_string(status),
+		      msg ? msg : "no message");
+	return status;
+}
+
+static void sirocco_inflate_init(git_zstream *s)
+{
+	s->backend_data = git_sirocco_inflate_new(0);
+}
+
+static void sirocco_inflate_init_gzip_only(git_zstream *s)
+{
+	s->backend_data = git_sirocco_inflate_new(1);
+}
+
+static void sirocco_inflate_end(git_zstream *s)
+{
+	git_sirocco_inflate_free(s->backend_data);
+	s->backend_data = NULL;
+	s->backend = NULL;
+}
+
+static int sirocco_inflate(git_zstream *s, int flush)
+{
+	size_t consumed, produced;
+	const char *msg = NULL;
+	int status = git_sirocco_inflate(s->backend_data,
+					 s->next_in, s->avail_in,
+					 s->next_out, s->avail_out, flush,
+					 &consumed, &produced, &msg);
+
+	return sirocco_post_call(s, consumed, produced, msg, status, "inflate");
+}
+
+static void do_sirocco_deflate_init(git_zstream *s, int level, int raw)
+{
+	memset(s, 0, sizeof(*s));
+	s->backend_data = git_sirocco_deflate_new(level, raw);
+	if (!s->backend_data)
+		die("%s: %s (no message)", raw ? "deflateInit2" : "deflateInit",
+		    zerr_to_string(Z_STREAM_ERROR));
+}
+
+static void sirocco_deflate_init(git_zstream *s, int level)
+{
+	do_sirocco_deflate_init(s, level, 0);
+}
+
+static void sirocco_deflate_init_raw(git_zstream *s, int level)
+{
+	do_sirocco_deflate_init(s, level, 1);
+}
+
+static int sirocco_deflate_abort(git_zstream *s)
+{
+	int status = git_sirocco_deflate_end(s->backend_data);
+
+	s->backend_data = NULL;
+	s->backend = NULL;
+	return status;
+}
+
+static void sirocco_deflate_end(git_zstream *s)
+{
+	int status = sirocco_deflate_abort(s);
+
+	if (status != Z_OK)
+		error("deflateEnd: %s (no message)", zerr_to_string(status));
+}
+
+static int sirocco_deflate(git_zstream *s, int flush)
+{
+	size_t consumed, produced;
+	int status = git_sirocco_deflate(s->backend_data,
+					 s->next_in, s->avail_in,
+					 s->next_out, s->avail_out, flush,
+					 &consumed, &produced);
+
+	return sirocco_post_call(s, consumed, produced, NULL, status, "deflate");
+}
+
+static size_t sirocco_deflate_bound(git_zstream *s, size_t size)
+{
+	return git_sirocco_deflate_bound(s->backend_data, size);
+}
+
+static const struct git_zlib_backend sirocco_backend = {
+	.name = "sirocco",
+	.inflate_init = sirocco_inflate_init,
+	.inflate_init_gzip_only = sirocco_inflate_init_gzip_only,
+	.inflate_end = sirocco_inflate_end,
+	.inflate_run = sirocco_inflate,
+	.deflate_bound = sirocco_deflate_bound,
+	.deflate_init = sirocco_deflate_init,
+	.deflate_init_raw = sirocco_deflate_init_raw,
+	.deflate_abort = sirocco_deflate_abort,
+	.deflate_end = sirocco_deflate_end,
+	.deflate_end_gently = sirocco_deflate_abort,
+	.deflate_run = sirocco_deflate,
+};
+#endif
+
 static const struct git_zlib_backend *const backends[] = {
 	&zlib_backend,
+#ifdef HAVE_SIROCCO
+	&sirocco_backend,
+#endif
 };
 
 static const struct git_zlib_backend *selected_backend;

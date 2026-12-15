@@ -14,6 +14,7 @@ typedef struct git_zstream {
 	unsigned char *next_in;
 	unsigned char *next_out;
 	const struct git_zlib_backend *backend;
+	void *backend_data;
 } git_zstream;
 
 void git_inflate_init(git_zstream *);
