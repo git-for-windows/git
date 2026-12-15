@@ -110,6 +110,8 @@ jobs:
     needs: ci-config
     if: needs.ci-config.outputs.enabled == 'yes'
     runs-on: windows-latest
+    outputs:
+      sirocco: ${{ steps.build.outputs.sirocco }}
     concurrency:
       group: windows-build-${{ github.ref }}
       cancel-in-progress: ${{ needs.ci-config.outputs.skip_concurrent == 'yes' }}
@@ -141,6 +143,7 @@ jobs:
         CARGO="$(type -p cargo.exe)" &&
         echo "export PATH=\$PATH:${CARGO%/cargo.exe}" >>/etc/profile
     - name: build
+      id: build
       shell: bash
       env:
         HOME: ${{runner.workspace}}
@@ -153,6 +156,12 @@ jobs:
           printf '%s\n' 1.87.0 "$rust_version" | sort -VC
         then
           export DC_SHA1_RS=1
+        fi &&
+        if test -n "$rust_version" &&
+          printf '%s\n' 1.89.0 "$rust_version" | sort -VC
+        then
+          export SIROCCO=1 &&
+          echo "sirocco=yes" >>"$GITHUB_OUTPUT"
         fi &&
         ci/make-test-artifacts.sh artifacts
     - name: zip up tracked files
@@ -186,6 +195,20 @@ jobs:
     - name: test
       shell: bash
       run: . /etc/profile && ci/run-test-slice.sh $((${{matrix.nr}} + 1)) 10
+    - name: test with sirocco
+      if: matrix.nr == 0 && needs.windows-build.outputs.sirocco == 'yes'
+      shell: bash
+      env:
+        GIT_TEST_ZLIB_BACKEND: sirocco
+      run: |
+        . /etc/profile
+        . ci/lib.sh
+        test "$(t/helper/test-tool.exe zlib backend)" = sirocco
+        t/unit-tests/bin/unit-tests.exe --run=zlib
+        make --quiet -C t \
+          T="t0015-zlib-backend.sh t1050-large.sh t5003-archive-zip.sh \
+             t5300-pack-object.sh t5302-pack-index.sh" ||
+        handle_failed_tests
     - name: print test failures
       if: failure() && env.FAILED_TEST_ARTIFACTS != ''
       shell: bash
