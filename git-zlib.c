@@ -3,7 +3,10 @@
  * at init time.
  */
 #include "git-compat-util.h"
+#include "config.h"
+#include "gettext.h"
 #include "git-zlib.h"
+#include "thread-utils.h"
 
 static const char *zerr_to_string(int status)
 {
@@ -297,6 +300,7 @@ static int zlib_deflate(git_zstream *strm, int flush)
 }
 
 struct git_zlib_backend {
+	const char *name;
 	void (*inflate_init)(git_zstream *);
 	void (*inflate_init_gzip_only)(git_zstream *);
 	void (*inflate_end)(git_zstream *);
@@ -311,6 +315,7 @@ struct git_zlib_backend {
 };
 
 static const struct git_zlib_backend zlib_backend = {
+	.name = "zlib",
 	.inflate_init = zlib_inflate_init,
 	.inflate_init_gzip_only = zlib_inflate_init_gzip_only,
 	.inflate_end = zlib_inflate_end,
@@ -324,6 +329,75 @@ static const struct git_zlib_backend zlib_backend = {
 	.deflate_run = zlib_deflate,
 };
 
+static const struct git_zlib_backend *const backends[] = {
+	&zlib_backend,
+};
+
+static const struct git_zlib_backend *selected_backend;
+static pthread_once_t backend_once = PTHREAD_ONCE_INIT;
+
+static int zlib_backend_config(const char *key, const char *value,
+			       const struct config_context *ctx UNUSED,
+			       void *data)
+{
+	char **backend = data;
+
+	if (!strcmp(key, "core.zlibbackend")) {
+		free(*backend);
+		*backend = xstrdup(value ? value : "");
+	}
+	return 0;
+}
+
+static void choose_backend(void)
+{
+	const struct git_zlib_backend *backend = &zlib_backend;
+	char *configured = NULL;
+	const char *name = getenv("GIT_TEST_ZLIB_BACKEND");
+	size_t i;
+
+	if (!name || !*name) {
+		read_early_config(NULL, zlib_backend_config, &configured);
+		name = configured;
+	}
+	if (name) {
+		for (i = 0; i < ARRAY_SIZE(backends); i++)
+			if (!strcasecmp(name, backends[i]->name))
+				break;
+		if (i == ARRAY_SIZE(backends))
+			die(_("unavailable or invalid zlib backend: '%s'"),
+			    name);
+		backend = backends[i];
+	}
+	free(configured);
+#ifdef __GNUC__
+	__atomic_store_n(&selected_backend, backend, __ATOMIC_RELAXED);
+#else
+	selected_backend = backend;
+#endif
+}
+
+static const struct git_zlib_backend *default_backend(void)
+{
+	int ret;
+#ifdef __GNUC__
+	const struct git_zlib_backend *backend =
+		__atomic_load_n(&selected_backend, __ATOMIC_RELAXED);
+
+	if (backend)
+		return backend;
+#endif
+	ret = pthread_once(&backend_once, choose_backend);
+	if (ret)
+		die(_("cannot initialize zlib backend: %s"), strerror(ret));
+	return selected_backend;
+}
+
+const char *git_zlib_backend_name(const git_zstream *strm)
+{
+	return strm->backend->name;
+}
+
 static const struct git_zlib_backend *stream_backend(git_zstream *strm)
 {
 	return strm->backend ? strm->backend : &zlib_backend;
@@ -331,14 +405,18 @@ static const struct git_zlib_backend *stream_backend(git_zstream *strm)
 
 void git_inflate_init(git_zstream *strm)
 {
-	zlib_inflate_init(strm);
-	strm->backend = &zlib_backend;
+	const struct git_zlib_backend *backend = default_backend();
+
+	backend->inflate_init(strm);
+	strm->backend = backend;
 }
 
 void git_inflate_init_gzip_only(git_zstream *strm)
 {
-	zlib_inflate_init_gzip_only(strm);
-	strm->backend = &zlib_backend;
+	const struct git_zlib_backend *backend = default_backend();
+
+	backend->inflate_init_gzip_only(strm);
+	strm->backend = backend;
 }
 
 void git_inflate_end(git_zstream *strm)
@@ -358,8 +436,10 @@ size_t git_deflate_bound(git_zstream *strm, size_t size)
 
 void git_deflate_init(git_zstream *strm, int level)
 {
-	zlib_deflate_init(strm, level);
-	strm->backend = &zlib_backend;
+	const struct git_zlib_backend *backend = default_backend();
+
+	backend->deflate_init(strm, level);
+	strm->backend = backend;
 }
 
 void git_deflate_init_gzip(git_zstream *strm, int level)
@@ -371,8 +451,10 @@ void git_deflate_init_gzip(git_zstream *strm, int level)
 
 void git_deflate_init_raw(git_zstream *strm, int level)
 {
-	zlib_deflate_init_raw(strm, level);
-	strm->backend = &zlib_backend;
+	const struct git_zlib_backend *backend = default_backend();
+
+	backend->deflate_init_raw(strm, level);
+	strm->backend = backend;
 }
 
 int git_deflate_abort(git_zstream *strm)

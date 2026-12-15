@@ -30,4 +30,6 @@ int git_deflate_end_gently(git_zstream *);
 int git_deflate(git_zstream *, int flush);
 size_t git_deflate_bound(git_zstream *, size_t);
 
+const char *git_zlib_backend_name(const git_zstream *);
+
 #endif /* GIT_ZLIB_H */

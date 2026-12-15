@@ -423,6 +423,12 @@ core.compression::
 	If set, this provides a default to other compression variables,
 	such as `core.looseCompression` and `pack.compression`.
 
+core.zlibBackend::
+	Select the compression backend. `zlib` (the default) uses the linked
+	zlib or zlib-ng library and is currently the only available backend.
+	An unknown backend is an error. The choice is fixed on first use
+	within the process.
+
 core.looseCompression::
 	An integer -1..9, indicating the compression level for objects that
 	are not in a pack file. -1 is the zlib default. 0 means no
