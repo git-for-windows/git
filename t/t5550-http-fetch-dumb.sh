@@ -779,4 +779,16 @@ test_expect_success 'absolute-path alternate when url has no path' '
 	test_grep "adding alternate object store: $HTTPD_URL/dumb/repo.git" err
 '
 
+test_expect_success 'fetch a loose object spanning multiple inflate buffers' '
+	git init --bare "$HTTPD_DOCUMENT_ROOT_PATH/large.git" &&
+	test-tool genzeros 300000 >large &&
+	oid=$(git -C "$HTTPD_DOCUMENT_ROOT_PATH/large.git" \
+		hash-object -w "$PWD/large") &&
+	git -C "$HTTPD_DOCUMENT_ROOT_PATH/large.git" update-server-info &&
+	git init loose-client &&
+	git -C loose-client http-fetch "$oid" "$HTTPD_URL/dumb/large.git" &&
+	git -C loose-client cat-file blob "$oid" >actual &&
+	test_cmp large actual
+'
+
 test_done

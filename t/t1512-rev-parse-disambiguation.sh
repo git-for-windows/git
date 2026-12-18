@@ -32,7 +32,8 @@ test_cmp_failed_rev_parse () {
 
 	cat >expect &&
 	test_must_fail git -C "$dir" rev-parse "$rev" 2>actual.raw &&
-	sed "s/\($rev\)[0-9a-f]*/\1.../" <actual.raw >actual &&
+	sed -e "s/\($rev\)[0-9a-f]*/\1.../" \
+		-e "s/^\(error: inflate: .*\) (.*)$/\1/" <actual.raw >actual &&
 	test_cmp expect actual
 }
 
@@ -94,9 +95,9 @@ test_expect_success POSIXPERM 'ambigous zlib corrupt loose blob' '
 
 	test_cmp_failed_rev_parse blob.corrupt cafe <<-\EOF
 	error: short object ID cafe... is ambiguous
-	error: inflate: data stream error (incorrect header check)
+	error: inflate: data stream error
 	error: unable to unpack cafe... header
-	error: inflate: data stream error (incorrect header check)
+	error: inflate: data stream error
 	error: unable to unpack cafe... header
 	hint: The candidates are:
 	hint:   cafe... [bad object]

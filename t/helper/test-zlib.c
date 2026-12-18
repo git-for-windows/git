@@ -2,7 +2,7 @@
 #include "git-zlib.h"
 #include "strbuf.h"
 
-static const char *zlib_usage = "test-tool zlib [inflate|deflate]";
+static const char *zlib_usage = "test-tool zlib (backend|inflate|deflate)";
 
 static void do_zlib(struct git_zstream *stream,
 		    int (*zlib_func)(git_zstream *, int),
@@ -45,7 +45,11 @@ int cmd__zlib(int argc, const char **argv)
 
 	memset(&stream, 0, sizeof(stream));
 
-	if (!strcmp(argv[1], "inflate")) {
+	if (!strcmp(argv[1], "backend")) {
+		git_inflate_init(&stream);
+		puts(git_zlib_backend_name(&stream));
+		git_inflate_end(&stream);
+	} else if (!strcmp(argv[1], "inflate")) {
 		git_inflate_init(&stream);
 		do_zlib(&stream, git_inflate, 0, 1);
 		git_inflate_end(&stream);

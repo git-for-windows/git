@@ -33,6 +33,7 @@ clar_test_suites = [
   'unit-tests/u-utf8-width.c',
   'unit-tests/u-win32-process.c',
   'unit-tests/u-wrapper.c',
+  'unit-tests/u-zlib.c',
 ]
 
 clar_sources = [
@@ -99,6 +100,7 @@ integration_tests = [
   't0012-help.sh',
   't0013-sha1dc.sh',
   't0014-alias.sh',
+  't0015-zlib-backend.sh',
   't0017-env-helper.sh',
   't0018-advice.sh',
   't0019-json-writer.sh',

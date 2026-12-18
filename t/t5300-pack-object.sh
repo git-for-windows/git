@@ -766,4 +766,12 @@ test_expect_success '--path-walk thin pack' '
 	git -C server index-pack --fix-thin --stdin <out.pack
 '
 
+test_expect_success 'index-pack compares an existing large blob' '
+	test-tool genzeros 300000 >large &&
+	oid=$(git hash-object -w large) &&
+	echo "$oid" >objects &&
+	git pack-objects --stdout <objects >large.pack &&
+	git -c core.bigFileThreshold=1k index-pack --stdin <large.pack
+'
+
 test_done

@@ -944,11 +944,12 @@ test_expect_success 'fsck finds problems in duplicate loose objects' '
 		test_must_fail git fsck 2>err &&
 
 		cat >expect <<-EOF &&
-		error: inflate: data stream error (incorrect header check)
+		error: inflate: data stream error
 		error: unable to unpack header of $file
 		error: $oid: object corrupt or missing: $file
 		EOF
-		grep "^error: " err >actual &&
+		grep "^error: " err |
+		sed "s/^\(error: inflate: .*\) (.*)$/\1/" >actual &&
 		test_cmp expect actual
 	)
 '

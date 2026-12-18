@@ -194,6 +194,9 @@ include shared.mak
 # Define NO_DEFLATE_BOUND if your zlib does not have deflateBound. Define
 # ZLIB_NG if you want to use zlib-ng instead of zlib.
 #
+# Define SIROCCO to allow selecting the sirocco Rust compression backend
+# with core.zlibBackend=sirocco. This requires Rust 1.89 or newer.
+#
 # Define NO_NORETURN if using buggy versions of gcc 4.6+ and profile feedback,
 # as the compiler can crash (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=49299)
 #
@@ -1584,6 +1587,7 @@ CLAR_TEST_SUITES += u-utf8-ansi
 CLAR_TEST_SUITES += u-utf8-width
 CLAR_TEST_SUITES += u-win32-process
 CLAR_TEST_SUITES += u-wrapper
+CLAR_TEST_SUITES += u-zlib
 CLAR_TEST_PROG = $(UNIT_TEST_BIN)/unit-tests$(X)
 CLAR_TEST_OBJS = $(patsubst %,$(UNIT_TEST_DIR)/%.o,$(CLAR_TEST_SUITES))
 CLAR_TEST_OBJS += $(UNIT_TEST_DIR)/clar/clar.o
@@ -1893,6 +1897,18 @@ else
 		EXTLIBS += $(call libpath_template,$(ZLIB_PATH)/$(lib))
         endif
 	EXTLIBS += -lz
+endif
+
+ifdef SIROCCO
+ifdef NO_RUST
+$(error SIROCCO requires Rust support)
+endif
+	BASIC_CFLAGS += -DHAVE_SIROCCO
+	CARGO_ARGS += --features sirocco
+	RUST_SOURCES += src/sirocco.rs
+ifeq ($(uname_S),MINGW)
+	EXTLIBS += -luserenv -lsynchronization
+endif
 endif
 
 ifndef NO_OPENSSL
