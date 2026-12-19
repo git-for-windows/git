@@ -558,21 +558,24 @@ static void detect_msys_tty(int fd)
 
 #endif
 
-static HANDLE std_console_handle;
-static DWORD std_console_mode = ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+static HANDLE std_console_dup;
+static DWORD std_console_mode;
 static UINT std_console_code_page = CP_UTF8;
 
 static void reset_std_console(void)
 {
-	if (std_console_mode != ENABLE_VIRTUAL_TERMINAL_PROCESSING)
-		SetConsoleMode(std_console_handle, std_console_mode);
+	if (std_console_dup) {
+		SetConsoleMode(std_console_dup, std_console_mode);
+		CloseHandle(std_console_dup);
+	}
 	if (std_console_code_page != CP_UTF8)
 		SetConsoleOutputCP(std_console_code_page);
 }
 
 static int enable_virtual_processing(void)
 {
-	std_console_handle = GetStdHandle(STD_OUTPUT_HANDLE);
+	HANDLE std_console_handle = GetStdHandle(STD_OUTPUT_HANDLE);
+
 	if (std_console_handle == INVALID_HANDLE_VALUE ||
 	    !GetConsoleMode(std_console_handle, &std_console_mode)) {
 		std_console_handle = GetStdHandle(STD_ERROR_HANDLE);
@@ -597,6 +600,11 @@ static int enable_virtual_processing(void)
 			    ENABLE_PROCESSED_OUTPUT |
 			    ENABLE_VIRTUAL_TERMINAL_PROCESSING))
 		return 0;
+
+	if (!DuplicateHandle(GetCurrentProcess(), std_console_handle,
+			     GetCurrentProcess(), &std_console_dup, 0, FALSE,
+			     DUPLICATE_SAME_ACCESS))
+		std_console_dup = NULL;
 
 	return 1;
 }
