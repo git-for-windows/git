@@ -1820,26 +1820,61 @@ revert_attrs:
 	return rc;
 }
 
+/*
+ * The narrow CRT function interprets literals in the active code page.
+ * A UTF-8 sequence can fail with EILSEQ or silently change on round-trip.
+ * Use UTF-16 for non-ASCII formats and count the result in UTF-8 bytes.
+ */
+static size_t mingw_wcsftime(char *s, size_t max, const char *format,
+			     const struct tm *tm)
+{
+	size_t len = st_add(strlen(format), 1);
+	wchar_t *wformat, *wout;
+	int ret = 0;
+
+	ALLOC_ARRAY(wformat, len);
+	if (xutftowcs(wformat, format, len) < 0)
+		die("invalid strftime format: '%s'", format);
+	ALLOC_ARRAY(wout, max);
+	errno = 0;
+	if (wcsftime(wout, max, wformat, tm))
+		ret = xwcstoutf(s, wout, max);
+	else if (errno == EINVAL || errno == EILSEQ)
+		die("invalid strftime format: '%s'", format);
+	free(wout);
+	free(wformat);
+
+	/* The wide result may fit even when the UTF-8 result does not. */
+	return ret < 0 ? 0 : ret;
+}
+
 #undef strftime
 size_t mingw_strftime(char *s, size_t max,
 		      const char *format, const struct tm *tm)
 {
-#ifdef _UCRT
-	size_t ret = strftime(s, max, format, tm);
-#else
+	size_t ret;
+#ifndef _UCRT
 	/* a pointer to the original strftime in case we can't find the UCRT version */
 	static size_t (*fallback)(char *, size_t, const char *, const struct tm *) = strftime;
-	size_t ret;
 	DECLARE_PROC_ADDR(ucrtbase.dll, size_t, __cdecl, strftime, char *, size_t,
 		const char *, const struct tm *);
+#endif
 
+	for (const char *p = format; *p; p++)
+		if (*p & 0x80)
+			return mingw_wcsftime(s, max, format, tm);
+
+	errno = 0;
+#ifdef _UCRT
+	ret = strftime(s, max, format, tm);
+#else
 	if (INIT_PROC_ADDR(strftime))
 		ret = strftime(s, max, format, tm);
 	else
 		ret = fallback(s, max, format, tm);
 #endif
 
-	if (!ret && errno == EINVAL)
+	if (!ret && (errno == EINVAL || errno == EILSEQ))
 		die("invalid strftime format: '%s'", format);
 	return ret;
 }

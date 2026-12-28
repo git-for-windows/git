@@ -67,6 +67,19 @@ check_show 'format-local:%Z' "$TIME" 'UTC'
 check_show 'format:%%z' "$TIME" '%z'
 check_show 'format-local:%%z' "$TIME" '%z'
 
+test_expect_success MINGW 'UTF-8 literals in date formats' '
+	echo "$TIME -> 15일 16:13" >expect &&
+	GIT_ALLOC_LIMIT=1m test-tool date show:"format:%d일 %H:%M" "$TIME" >actual &&
+	test_cmp expect actual
+'
+
+test_expect_success MINGW 'date output needs more UTF-8 bytes than UTF-16 units' '
+	literal=$(printf "%100s" "" | sed "s/ /일/g") &&
+	echo "$TIME -> $literal" >expect &&
+	GIT_ALLOC_LIMIT=1m test-tool date show:"format:$literal" "$TIME" >actual &&
+	test_cmp expect actual
+'
+
 check_show 'format:%Y-%m-%d %H:%M:%S' "$TIME" '2016-06-15 16:13:20'
 check_show 'format-local:%Y-%m-%d %H:%M:%S' "$TIME" '2016-06-15 09:13:20' '' EST5
 
